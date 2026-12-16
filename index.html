@@ -299,19 +299,30 @@ document.getElementById('playBtn').onclick = function(){
     list.forEach(function(st){ st.points.forEach(function(p){ all.push(p); }); });
     if (!all.length) return;
 
-    const t0 = all[0].t;
-    const maxT = all.reduce(function(m, p){ return Math.max(m, p.t); }, 0);
+    // 先整条平滑，再按时间裁剪，避免边播边平滑导致笔画末端抖动
+    const source = list.map(function(st){
+      return { points: smoothToggle.checked ? smoothPoints(st.points) : st.points };
+    });
+
+    const t0 = all.reduce(function(m, p){ return Math.min(m, p.t); }, Infinity);
+    const maxT = all.reduce(function(m, p){ return Math.max(m, p.t); }, t0);
+    const startWall = (window.performance && performance.now) ? performance.now() : Date.now();
 
     function tick(){
+      const wall = (window.performance && performance.now) ? performance.now() : Date.now();
+      const now = t0 + (wall - startWall) * speed;
+
       drawGridAndChar(replayCtx, cssSize(replayCanvas).w, cssSize(replayCanvas).h);
-      const now = t0 + (Date.now() - t0) * speed;
       const renderList = [];
-      list.forEach(function(st){
+      source.forEach(function(st){
         const keep = st.points.filter(function(p){ return p.t <= now; });
         if (keep.length) renderList.push({ points: keep });
       });
-      renderStrokeList(replayCtx, replayCanvas, renderList, smoothToggle.checked);
+      // 已在上面平滑过，这里不再重复平滑
+      renderStrokeList(replayCtx, replayCanvas, renderList, false);
+
       if (now < maxT) replayTimer = requestAnimationFrame(tick);
+      else replayTimer = null;
     }
     tick();
   } catch (err) {
