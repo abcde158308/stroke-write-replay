@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>stroke-write-replay · 笔迹轨迹采集与回放</title>
+<style>
+  *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
+  body{padding:16px;background:#f4f5f7;color:#1f2937}
+  .head{max-width:1080px;margin:0 auto 14px}
+  .head h1{font-size:18px;margin-bottom:6px}
+  .head p{font-size:13px;color:#6b7280;line-height:1.7}
+  .row{display:flex;gap:16px;flex-wrap:wrap;max-width:1080px;margin:0 auto}
+  .panel{flex:1 1 420px;min-width:300px;background:#fff;padding:12px;border-radius:10px;box-shadow:0 1px 6px rgba(0,0,0,.06)}
+  .panel h2{font-size:14px;margin-bottom:8px;color:#374151}
+  .canvas-wrap{position:relative;width:100%;aspect-ratio:3/4;background:#fdfbf4;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden}
+  canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+  .ctrl{margin:8px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;color:#4b5563}
+  textarea{width:100%;height:150px;padding:8px;font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid #e5e7eb;border-radius:8px;background:#111827;color:#d1fae5;resize:vertical}
+  button{padding:6px 10px;border:0;border-radius:6px;background:#2563eb;color:#fff;cursor:pointer;font-size:12px}
+  button.secondary{background:#64748b}
+  input[type=text],input[type=number]{padding:6px;border:1px solid #e5e7eb;border-radius:6px;font-size:12px}
+  input[type=text]{width:88px}
+  input[type=number]{width:64px}
+  .tip{font-size:11px;color:#9ca3af;margin-top:6px;line-height:1.6}
+  @media(max-width:720px){.row{flex-direction:column}}
+</style>
+</head>
+<body>
+<div class="head">
+  <h1>stroke-write-replay</h1>
+  <p>左侧手写采集，右侧按时序回放；坐标以 0~1 归一化存储，采集板与回显板尺寸不同也能对齐。</p>
+</div>
+
+<div class="row">
+  <section class="panel">
+    <h2>采集面板</h2>
+    <div class="ctrl">
+      <input id="charInput" type="text" value="永" placeholder="字帖单字">
+      <button id="clearBtn" class="secondary">清空</button>
+      <button id="exportJson">导出 JSON</button>
+    </div>
+    <div class="canvas-wrap"><canvas id="drawCanvas"></canvas></div>
+    <p class="tip">在米字格里手写，坐标实时归一化写入下方 JSON。</p>
+    <textarea id="strokeJsonOut" readonly></textarea>
+  </section>
+
+  <section class="panel">
+    <h2>回放面板</h2>
+    <div class="ctrl">
+      <label>倍速 <input id="speedInput" type="number" value="1" min="0.2" max="3" step="0.1"></label>
+      <label><input id="smoothToggle" type="checkbox" checked> 平滑</label>
+      <button id="playBtn">播放</button>
+      <button id="stopBtn" class="secondary">停止</button>
+      <button id="importJson" class="secondary">加载 JSON</button>
+    </div>
+    <div class="canvas-wrap"><canvas id="replayCanvas"></canvas></div>
+    <p class="tip">支持直接粘贴端上（Android / iOS / MediaPipe）上报的 JSON 覆盖回放。</p>
+    <textarea id="strokeJsonIn"></textarea>
+  </section>
+</div>
+
+<script>
+const VERSION = 6;
+
+const drawCanvas = document.getElementById('drawCanvas');
+const drawCtx = drawCanvas.getContext('2d');
+const replayCanvas = document.getElementById('replayCanvas');
+const replayCtx = replayCanvas.getContext('2d');
+const speedInput = document.getElementById('speedInput');
+const smoothToggle = document.getElementById('smoothToggle');
+const charInput = document.getElementById('charInput');
+const strokeJsonOut = document.getElementById('strokeJsonOut');
+const strokeJsonIn = document.getElementById('strokeJsonIn');
+
+let drawing = false;
+let currentStroke = null;
+let strokes = [];
+let replayTimer = null;
+
+function resizeCanvas(canvas){
+  const rect = canvas.parentElement.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+}
+function cssSize(canvas){
+  const rect = canvas.parentElement.getBoundingClientRect();
+  return { w: rect.width, h: rect.height };
+}
+function resizeAll(){
+  resizeCanvas(drawCanvas);
+  resizeCanvas(replayCanvas);
+  refreshDrawPanel();
+  refreshReplayPanel();
+}
+
+function drawGridAndChar(ctx, w, h){
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = '#e6d8bc';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, 0); ctx.lineTo(w, h);
+  ctx.moveTo(w, 0); ctx.lineTo(0, h);
+  ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h);
+  ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2);
+  ctx.stroke();
+
+  const char = charInput.value || '永';
+  ctx.font = 'bold ' + Math.floor(Math.min(w, h) * 0.7) + 'px KaiTi, STKaiti, serif';
+  ctx.fillStyle = '#eeeeee';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(char, w / 2, h / 2);
+}
+
+function smoothPoints(points, win){
+  win = win || 3;
+  const out = [];
+  for (let i = 0; i < points.length; i++){
+    let sx = 0, sy = 0, sp = 0, n = 0;
+    for (let j = i - win; j <= i + win; j++){
+      if (j >= 0 && j < points.length){
+        sx += points[j].x;
+        sy += points[j].y;
+        sp += (points[j].p == null ? 0.5 : points[j].p);
+        n++;
+      }
+    }
+    out.push({ x: sx / n, y: sy / n, t: points[i].t, p: sp / n });
+  }
+  return out;
+}
+
+function renderStrokeList(ctx, canvas, list, useSmooth){
+  const s = cssSize(canvas);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#222222';
+
+  list.forEach(function(stroke){
+    let pts = stroke.points || [];
+    if (useSmooth) pts = smoothPoints(pts);
+    if (pts.length < 2) return;
+
+    for (let i = 1; i < pts.length; i++){
+      const a = pts[i - 1], b = pts[i];
+      ctx.beginPath();
+      ctx.moveTo(a.x * s.w, a.y * s.h);
+      ctx.lineTo(b.x * s.w, b.y * s.h);
+      ctx.lineWidth = Math.max(1, (b.p == null ? 0.5 : b.p) * 9);
+      ctx.stroke();
+    }
+  });
+}
+
+function refreshDrawPanel(){
+  drawGridAndChar(drawCtx, cssSize(drawCanvas).w, cssSize(drawCanvas).h);
+  renderStrokeList(drawCtx, drawCanvas, strokes, smoothToggle.checked);
+}
+function refreshReplayPanel(){
+  drawGridAndChar(replayCtx, cssSize(replayCanvas).w, cssSize(replayCanvas).h);
+  renderStrokeList(replayCtx, replayCanvas, strokes, smoothToggle.checked);
+}
+
+function getNormalPoint(canvas, e){
+  const rect = canvas.getBoundingClientRect();
+  const t = e.touches ? e.touches[0] : e;
+  return {
+    x: Math.max(0, Math.min(1, (t.clientX - rect.left) / rect.width)),
+    y: Math.max(0, Math.min(1, (t.clientY - rect.top) / rect.height)),
+    t: Date.now(),
+    p: e.pressure && e.pressure > 0 && e.pressure !== 0.5 ? Number(e.pressure.toFixed(2)) : 0.5
+  };
+}
+
+function startDraw(e){
+  e.preventDefault();
+  drawing = true;
+  currentStroke = { points: [] };
+  currentStroke.points.push(getNormalPoint(drawCanvas, e));
+}
+function moveDraw(e){
+  if (!drawing || !currentStroke) return;
+  e.preventDefault();
+  const p = getNormalPoint(drawCanvas, e);
+  const last = currentStroke.points[currentStroke.points.length - 1];
+  if (last && Math.hypot(p.x - last.x, p.y - last.y) < 0.002) return;
+  currentStroke.points.push(p);
+  refreshDrawPanel();
+  renderStrokeList(drawCtx, drawCanvas, strokes.concat([currentStroke]), smoothToggle.checked);
+}
+function endDraw(){
+  if (!drawing) return;
+  drawing = false;
+  if (currentStroke && currentStroke.points.length) strokes.push(currentStroke);
+  currentStroke = null;
+  syncJson();
+}
+
+['mousedown','touchstart'].forEach(function(ev){
+  drawCanvas.addEventListener(ev, startDraw, { passive: false });
+});
+['mousemove','touchmove'].forEach(function(ev){
+  drawCanvas.addEventListener(ev, moveDraw, { passive: false });
+});
+['mouseup','mouseleave','touchend','touchcancel'].forEach(function(ev){
+  drawCanvas.addEventListener(ev, endDraw);
+});
+
+function syncJson(){
+  const payload = {
+    version: VERSION,
+    copy: { char: charInput.value || '永', font: 'KaiTi, STKaiti, serif' },
+    source: { width: Math.round(cssSize(drawCanvas).w), height: Math.round(cssSize(drawCanvas).h) },
+    strokes: strokes.map(function(st){
+      return {
+        points: st.points.map(function(p){
+          return { x: Number(p.x.toFixed(4)), y: Number(p.y.toFixed(4)), t: p.t, p: p.p };
+        })
+      };
+    })
+  };
+  const str = JSON.stringify(payload, null, 2);
+  strokeJsonOut.value = str;
+  strokeJsonIn.value = str;
+}
+
+document.getElementById('clearBtn').onclick = function(){
+  strokes = [];
+  refreshDrawPanel();
+  syncJson();
+};
+
+document.getElementById('exportJson').onclick = function(){
+  const blob = new Blob([strokeJsonOut.value], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'stroke.json';
+  a.click();
+  URL.revokeObjectURL(url);
+};
+
+function normalizeImported(data){
+  const list = Array.isArray(data.strokes) ? data.strokes : [];
+  const srcW = data.source && data.source.width ? data.source.width : 0;
+  const srcH = data.source && data.source.height ? data.source.height : 0;
+
+  return list.map(function(st){
+    const rawPoints = st.points || [];
+    const points = rawPoints.map(function(p){
+      let x = Number(p.x), y = Number(p.y);
+      // 兼容端上直传像素坐标：没有 0~1 范围就按 source 归一化
+      if (srcW > 0 && srcH > 0 && (x > 1 || y > 1)){
+        x = x / srcW;
+        y = y / srcH;
+      }
+      return {
+        x: Math.max(0, Math.min(1, x)),
+        y: Math.max(0, Math.min(1, y)),
+        t: Number(p.t || 0),
+        p: p.p == null ? 0.5 : Number(p.p)
+      };
+    });
+    return { points: points };
+  }).filter(function(st){ return st.points.length > 0; });
+}
+
+document.getElementById('importJson').onclick = function(){
+  try {
+    const data = JSON.parse(strokeJsonIn.value);
+    strokes = normalizeImported(data);
+    if (data.copy && data.copy.char) charInput.value = data.copy.char;
+    refreshDrawPanel();
+    refreshReplayPanel();
+    syncJson();
+  } catch (err) {
+    alert('JSON 解析失败：' + err.message);
+    console.error(err);
+  }
+};
+
+function stopReplay(){
+  if (replayTimer){ cancelAnimationFrame(replayTimer); replayTimer = null; }
+}
+
+document.getElementById('playBtn').onclick = function(){
+  stopReplay();
+  try {
+    const speed = Number(speedInput.value) || 1;
+    const data = JSON.parse(strokeJsonIn.value);
+    const list = normalizeImported(data);
+    const all = [];
+    list.forEach(function(st){ st.points.forEach(function(p){ all.push(p); }); });
+    if (!all.length) return;
+
+    const t0 = all[0].t;
+    const maxT = all.reduce(function(m, p){ return Math.max(m, p.t); }, 0);
+
+    function tick(){
+      drawGridAndChar(replayCtx, cssSize(replayCanvas).w, cssSize(replayCanvas).h);
+      const now = t0 + (Date.now() - t0) * speed;
+      const renderList = [];
+      list.forEach(function(st){
+        const keep = st.points.filter(function(p){ return p.t <= now; });
+        if (keep.length) renderList.push({ points: keep });
+      });
+      renderStrokeList(replayCtx, replayCanvas, renderList, smoothToggle.checked);
+      if (now < maxT) replayTimer = requestAnimationFrame(tick);
+    }
+    tick();
+  } catch (err) {
+    alert('回放 JSON 异常：' + err.message);
+    console.error(err);
+  }
+};
+
+document.getElementById('stopBtn').onclick = stopReplay;
+
+charInput.onchange = function(){ refreshDrawPanel(); refreshReplayPanel(); };
+smoothToggle.onchange = function(){ refreshDrawPanel(); refreshReplayPanel(); };
+
+// 供 App / WebView 直接调用：window.receiveStrokeData(JSON.stringify(...))
+window.receiveStrokeData = function(jsonStr){
+  strokeJsonIn.value = jsonStr;
+  document.getElementById('importJson').click();
+};
+
+window.addEventListener('resize', resizeAll);
+resizeAll();
+syncJson();
+</script>
+</body>
+</html>
