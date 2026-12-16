@@ -7,23 +7,26 @@
 <style>
   *{box-sizing:border-box;margin:0;padding:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif}
   body{padding:16px;background:#f4f5f7;color:#1f2937}
-  .head{max-width:1080px;margin:0 auto 14px}
+  .head{max-width:1120px;margin:0 auto 14px}
   .head h1{font-size:18px;margin-bottom:6px}
   .head p{font-size:13px;color:#6b7280;line-height:1.7}
-  .row{display:flex;gap:16px;flex-wrap:wrap;max-width:1080px;margin:0 auto}
-  .panel{flex:1 1 420px;min-width:300px;background:#fff;padding:12px;border-radius:10px;box-shadow:0 1px 6px rgba(0,0,0,.06)}
+  .row{display:flex;gap:16px;flex-wrap:wrap;max-width:1120px;margin:0 auto}
+  .panel{flex:1 1 460px;min-width:300px;background:#fff;padding:12px;border-radius:10px;box-shadow:0 1px 6px rgba(0,0,0,.06)}
   .panel h2{font-size:14px;margin-bottom:8px;color:#374151}
   .canvas-wrap{position:relative;width:100%;aspect-ratio:3/4;background:#fdfbf4;border:1px solid #e5e7eb;border-radius:8px;overflow:hidden}
+  .canvas-wrap.fixed{aspect-ratio:auto}
   canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
-  .ctrl{margin:8px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;color:#4b5563}
-  textarea{width:100%;height:150px;padding:8px;font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid #e5e7eb;border-radius:8px;background:#111827;color:#d1fae5;resize:vertical}
+  .ctrl{margin:6px 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;color:#4b5563}
+  .ctrl label{display:flex;gap:4px;align-items:center}
+  select,input[type=text],input[type=number]{padding:5px 6px;border:1px solid #e5e7eb;border-radius:6px;font-size:12px;background:#fff;color:#374151}
+  input[type=text]{width:70px;text-align:center}
+  input[type=number]{width:62px}
   button{padding:6px 10px;border:0;border-radius:6px;background:#2563eb;color:#fff;cursor:pointer;font-size:12px}
   button.secondary{background:#64748b}
-  input[type=text],input[type=number]{padding:6px;border:1px solid #e5e7eb;border-radius:6px;font-size:12px}
-  input[type=text]{width:88px}
-  input[type=number]{width:64px}
+  button.ghost{background:#eef2f7;color:#374151}
+  textarea{width:100%;height:120px;padding:8px;font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;border:1px solid #e5e7eb;border-radius:8px;background:#111827;color:#d1fae5;resize:vertical}
   .tip{font-size:11px;color:#9ca3af;margin-top:6px;line-height:1.6}
-  @media(max-width:720px){.row{flex-direction:column}}
+  @media(max-width:760px){.row{flex-direction:column}}
 </style>
 </head>
 <body>
@@ -36,40 +39,80 @@
   <section class="panel">
     <h2>采集面板</h2>
     <div class="ctrl">
-      <input id="charInput" type="text" value="永" placeholder="字帖单字">
+      <button id="prevChar" class="ghost">上一字</button>
+      <input id="charInput" type="text" value="永" maxlength="1" placeholder="单字">
+      <button id="nextChar" class="ghost">下一字</button>
+    </div>
+    <div class="ctrl">
+      <label>笔触
+        <select id="brushSel">
+          <option value="pen">细钢笔</option>
+          <option value="kai" selected>硬笔楷书</option>
+          <option value="brush">毛笔</option>
+          <option value="pencil">铅笔</option>
+        </select>
+      </label>
+      <label>背景
+        <select id="gridSel">
+          <option value="mi" selected>米字格</option>
+          <option value="tian">田字格</option>
+          <option value="line">横线</option>
+          <option value="blank">空白</option>
+        </select>
+      </label>
+    </div>
+    <div class="ctrl">
       <button id="clearBtn" class="secondary">清空</button>
-      <button id="exportJson">导出 JSON</button>
+      <button id="exportJson">下载 JSON</button>
     </div>
     <div class="canvas-wrap"><canvas id="drawCanvas"></canvas></div>
-    <p class="tip">在米字格里手写，坐标实时归一化写入下方 JSON。</p>
+    <p class="tip">在格子里手写，坐标实时归一化写入下方 JSON。</p>
     <textarea id="strokeJsonOut" readonly></textarea>
   </section>
 
   <section class="panel">
     <h2>回放面板</h2>
     <div class="ctrl">
+      <label>映射
+        <select id="fitSel">
+          <option value="contain" selected>等比居中</option>
+          <option value="stretch">拉伸铺满</option>
+        </select>
+      </label>
+      <label>板宽 <input id="boardW" type="number" min="80" step="10" placeholder="自适应"></label>
+      <label>板高 <input id="boardH" type="number" min="80" step="10" placeholder="自适应"></label>
+    </div>
+    <div class="ctrl">
       <label>倍速 <input id="speedInput" type="number" value="1" min="0.2" max="3" step="0.1"></label>
       <label><input id="smoothToggle" type="checkbox" checked> 平滑</label>
       <button id="playBtn">播放</button>
       <button id="stopBtn" class="secondary">停止</button>
-      <button id="importJson" class="secondary">加载 JSON</button>
+      <button id="exportPng" class="ghost">下载 PNG</button>
     </div>
-    <div class="canvas-wrap"><canvas id="replayCanvas"></canvas></div>
+    <div class="canvas-wrap" id="replayWrap"><canvas id="replayCanvas"></canvas></div>
     <p class="tip">支持直接粘贴端上（Android / iOS / MediaPipe）上报的 JSON 覆盖回放。</p>
+    <div class="ctrl"><button id="importJson" class="secondary">加载 JSON</button></div>
     <textarea id="strokeJsonIn"></textarea>
   </section>
 </div>
 
 <script>
 const VERSION = 6;
+const CHARS = '永人大小山水天中火木田日月上下心口手'.split('');
 
 const drawCanvas = document.getElementById('drawCanvas');
 const drawCtx = drawCanvas.getContext('2d');
 const replayCanvas = document.getElementById('replayCanvas');
 const replayCtx = replayCanvas.getContext('2d');
+const replayWrap = document.getElementById('replayWrap');
 const speedInput = document.getElementById('speedInput');
 const smoothToggle = document.getElementById('smoothToggle');
 const charInput = document.getElementById('charInput');
+const brushSel = document.getElementById('brushSel');
+const gridSel = document.getElementById('gridSel');
+const fitSel = document.getElementById('fitSel');
+const boardW = document.getElementById('boardW');
+const boardH = document.getElementById('boardH');
 const strokeJsonOut = document.getElementById('strokeJsonOut');
 const strokeJsonIn = document.getElementById('strokeJsonIn');
 
@@ -77,12 +120,20 @@ let drawing = false;
 let currentStroke = null;
 let strokes = [];
 let replayTimer = null;
+let sourceSize = { w: 1, h: 1 };
+
+const BRUSH = {
+  pen:    { width: 2.2, alpha: 1,    color: '#1f2937' },
+  kai:    { width: 3.4, alpha: 0.96, color: '#1a1a1a' },
+  brush:  { width: 11,  alpha: 0.88, color: '#0f172a' },
+  pencil: { width: 1.4, alpha: 0.7,  color: '#4b5563' }
+};
 
 function resizeCanvas(canvas){
   const rect = canvas.parentElement.getBoundingClientRect();
   const dpr = window.devicePixelRatio || 1;
-  canvas.width = Math.round(rect.width * dpr);
-  canvas.height = Math.round(rect.height * dpr);
+  canvas.width = Math.max(1, Math.round(rect.width * dpr));
+  canvas.height = Math.max(1, Math.round(rect.height * dpr));
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.lineCap = 'round';
@@ -90,57 +141,102 @@ function resizeCanvas(canvas){
 }
 function cssSize(canvas){
   const rect = canvas.parentElement.getBoundingClientRect();
-  return { w: rect.width, h: rect.height };
+  return { w: rect.width || 1, h: rect.height || 1 };
 }
-function resizeAll(){
-  resizeCanvas(drawCanvas);
+function applyBoardSize(){
+  const w = Number(boardW.value) || 0;
+  const h = Number(boardH.value) || 0;
+  if (w > 0 && h > 0){
+    replayWrap.classList.add('fixed');
+    replayWrap.style.width = w + 'px';
+    replayWrap.style.height = h + 'px';
+    replayWrap.style.maxWidth = '100%';
+  } else {
+    replayWrap.classList.remove('fixed');
+    replayWrap.style.width = '';
+    replayWrap.style.height = '';
+    replayWrap.style.maxWidth = '';
+  }
   resizeCanvas(replayCanvas);
-  refreshDrawPanel();
   refreshReplayPanel();
 }
 
-function drawGridAndChar(ctx, w, h){
+function drawBackground(ctx, w, h){
   ctx.clearRect(0, 0, w, h);
-  ctx.strokeStyle = '#e6d8bc';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(0, 0); ctx.lineTo(w, h);
-  ctx.moveTo(w, 0); ctx.lineTo(0, h);
-  ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h);
-  ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2);
-  ctx.stroke();
+  const grid = gridSel.value;
+
+  if (grid === 'line'){
+    ctx.strokeStyle = '#e6d8bc';
+    ctx.lineWidth = 1;
+    const gap = h / 6;
+    for (let y = gap; y < h; y += gap){
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(w, y); ctx.stroke();
+    }
+  } else if (grid === 'mi' || grid === 'tian'){
+    ctx.strokeStyle = '#e6d8bc';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h);
+    ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2);
+    if (grid === 'mi'){
+      ctx.moveTo(0, 0); ctx.lineTo(w, h);
+      ctx.moveTo(w, 0); ctx.lineTo(0, h);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = '#eadfc9';
+    ctx.strokeRect(0.5, 0.5, w - 1, h - 1);
+  }
 
   const char = charInput.value || '永';
-  ctx.font = 'bold ' + Math.floor(Math.min(w, h) * 0.7) + 'px KaiTi, STKaiti, serif';
-  ctx.fillStyle = '#eeeeee';
+  ctx.font = 'bold ' + Math.floor(Math.min(w, h) * 0.72) + 'px KaiTi, STKaiti, serif';
+  ctx.fillStyle = '#ececec';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.fillText(char, w / 2, h / 2);
 }
 
 function smoothPoints(points, win){
-  win = win || 3;
+  // 点数太少时不能做滑动平均：3 个点、窗口 2 会把整条笔迹平均成一个点
+  const n = points.length;
+  if (n < 4) return points;
+  win = win || 2;
   const out = [];
-  for (let i = 0; i < points.length; i++){
-    let sx = 0, sy = 0, sp = 0, n = 0;
+  for (let i = 0; i < n; i++){
+    if (i === 0 || i === n - 1){ out.push(points[i]); continue; }
+    let sx = 0, sy = 0, sp = 0, c = 0;
     for (let j = i - win; j <= i + win; j++){
-      if (j >= 0 && j < points.length){
-        sx += points[j].x;
-        sy += points[j].y;
-        sp += (points[j].p == null ? 0.5 : points[j].p);
-        n++;
+      if (j >= 0 && j < n){
+        sx += points[j].x; sy += points[j].y;
+        sp += (points[j].p == null ? 0.5 : points[j].p); c++;
       }
     }
-    out.push({ x: sx / n, y: sy / n, t: points[i].t, p: sp / n });
+    out.push({ x: sx / c, y: sy / c, t: points[i].t, p: sp / c });
   }
   return out;
 }
 
-function renderStrokeList(ctx, canvas, list, useSmooth){
+// 归一化坐标 → 画板坐标：contain 等比居中 / stretch 拉伸
+function mapper(bw, bh, fit){
+  const sw = sourceSize.w || 1, sh = sourceSize.h || 1;
+  if (fit === 'stretch'){
+    return { ox: 0, oy: 0, sx: bw, sy: bh, k: (bw / sw + bh / sh) / 2 };
+  }
+  const scale = Math.min(bw / sw, bh / sh);
+  const dw = sw * scale, dh = sh * scale;
+  return { ox: (bw - dw) / 2, oy: (bh - dh) / 2, sx: dw, sy: dh, k: scale };
+}
+
+function renderStrokes(ctx, canvas, list, opts){
   const s = cssSize(canvas);
+  const m = mapper(s.w, s.h, opts.fit);
+  const style = BRUSH[opts.brush] || BRUSH.kai;
+  const useSmooth = !!opts.smooth;
+  const pressK = opts.brush === 'brush' ? 1.15 : (opts.brush === 'pencil' ? 0.55 : 0.8);
+
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = '#222222';
+  ctx.globalAlpha = style.alpha;
+  ctx.strokeStyle = style.color;
 
   list.forEach(function(stroke){
     let pts = stroke.points || [];
@@ -149,22 +245,31 @@ function renderStrokeList(ctx, canvas, list, useSmooth){
 
     for (let i = 1; i < pts.length; i++){
       const a = pts[i - 1], b = pts[i];
+      const x1 = m.ox + a.x * m.sx, y1 = m.oy + a.y * m.sy;
+      const x2 = m.ox + b.x * m.sx, y2 = m.oy + b.y * m.sy;
+      const p = b.p == null ? 0.5 : b.p;
+      ctx.lineWidth = Math.max(1, style.width * (0.45 + p * pressK) * m.k);
       ctx.beginPath();
-      ctx.moveTo(a.x * s.w, a.y * s.h);
-      ctx.lineTo(b.x * s.w, b.y * s.h);
-      ctx.lineWidth = Math.max(1, (b.p == null ? 0.5 : b.p) * 9);
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
       ctx.stroke();
     }
   });
+  ctx.globalAlpha = 1;
 }
 
 function refreshDrawPanel(){
-  drawGridAndChar(drawCtx, cssSize(drawCanvas).w, cssSize(drawCanvas).h);
-  renderStrokeList(drawCtx, drawCanvas, strokes, smoothToggle.checked);
+  const s = cssSize(drawCanvas);
+  sourceSize = { w: s.w, h: s.h };
+  drawBackground(drawCtx, s.w, s.h);
+  renderStrokes(drawCtx, drawCanvas, strokes.concat(currentStroke ? [currentStroke] : []),
+                { fit: 'stretch', brush: brushSel.value, smooth: smoothToggle.checked });
 }
 function refreshReplayPanel(){
-  drawGridAndChar(replayCtx, cssSize(replayCanvas).w, cssSize(replayCanvas).h);
-  renderStrokeList(replayCtx, replayCanvas, strokes, smoothToggle.checked);
+  const s = cssSize(replayCanvas);
+  drawBackground(replayCtx, s.w, s.h);
+  renderStrokes(replayCtx, replayCanvas, strokes,
+                { fit: fitSel.value, brush: brushSel.value, smooth: smoothToggle.checked });
 }
 
 function getNormalPoint(canvas, e){
@@ -181,8 +286,8 @@ function getNormalPoint(canvas, e){
 function startDraw(e){
   e.preventDefault();
   drawing = true;
-  currentStroke = { points: [] };
-  currentStroke.points.push(getNormalPoint(drawCanvas, e));
+  currentStroke = { points: [getNormalPoint(drawCanvas, e)] };
+  refreshDrawPanel();
 }
 function moveDraw(e){
   if (!drawing || !currentStroke) return;
@@ -192,13 +297,14 @@ function moveDraw(e){
   if (last && Math.hypot(p.x - last.x, p.y - last.y) < 0.002) return;
   currentStroke.points.push(p);
   refreshDrawPanel();
-  renderStrokeList(drawCtx, drawCanvas, strokes.concat([currentStroke]), smoothToggle.checked);
 }
 function endDraw(){
   if (!drawing) return;
   drawing = false;
   if (currentStroke && currentStroke.points.length) strokes.push(currentStroke);
   currentStroke = null;
+  refreshDrawPanel();
+  refreshReplayPanel();
   syncJson();
 }
 
@@ -213,10 +319,12 @@ function endDraw(){
 });
 
 function syncJson(){
+  const s = cssSize(drawCanvas);
   const payload = {
     version: VERSION,
     copy: { char: charInput.value || '永', font: 'KaiTi, STKaiti, serif' },
-    source: { width: Math.round(cssSize(drawCanvas).w), height: Math.round(cssSize(drawCanvas).h) },
+    brush: brushSel.value,
+    source: { width: Math.round(s.w), height: Math.round(s.h) },
     strokes: strokes.map(function(st){
       return {
         points: st.points.map(function(p){
@@ -230,35 +338,18 @@ function syncJson(){
   strokeJsonIn.value = str;
 }
 
-document.getElementById('clearBtn').onclick = function(){
-  strokes = [];
-  refreshDrawPanel();
-  syncJson();
-};
-
-document.getElementById('exportJson').onclick = function(){
-  const blob = new Blob([strokeJsonOut.value], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = 'stroke.json';
-  a.click();
-  URL.revokeObjectURL(url);
-};
-
 function normalizeImported(data){
   const list = Array.isArray(data.strokes) ? data.strokes : [];
-  const srcW = data.source && data.source.width ? data.source.width : 0;
-  const srcH = data.source && data.source.height ? data.source.height : 0;
+  const srcW = data.source && data.source.width ? Number(data.source.width) : 0;
+  const srcH = data.source && data.source.height ? Number(data.source.height) : 0;
+  if (srcW > 0 && srcH > 0) sourceSize = { w: srcW, h: srcH };
 
   return list.map(function(st){
-    const rawPoints = st.points || [];
-    const points = rawPoints.map(function(p){
+    const points = (st.points || []).map(function(p){
       let x = Number(p.x), y = Number(p.y);
-      // 兼容端上直传像素坐标：没有 0~1 范围就按 source 归一化
+      // 兼容端上直传像素坐标：超出 0~1 且有 source 就按 source 归一化
       if (srcW > 0 && srcH > 0 && (x > 1 || y > 1)){
-        x = x / srcW;
-        y = y / srcH;
+        x = x / srcW; y = y / srcH;
       }
       return {
         x: Math.max(0, Math.min(1, x)),
@@ -271,11 +362,51 @@ function normalizeImported(data){
   }).filter(function(st){ return st.points.length > 0; });
 }
 
+document.getElementById('clearBtn').onclick = function(){
+  strokes = [];
+  currentStroke = null;
+  refreshDrawPanel();
+  refreshReplayPanel();
+  syncJson();
+};
+
+function download(blob, name){
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(function(){ URL.revokeObjectURL(url); }, 1000);
+}
+
+document.getElementById('exportJson').onclick = function(){
+  download(new Blob([strokeJsonOut.value], { type: 'application/json' }), 'stroke.json');
+};
+
+document.getElementById('exportPng').onclick = function(){
+  try {
+    // 同步 toDataURL，保证仍在用户点击手势内触发下载（Safari 更稳）
+    const url = replayCanvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'stroke.png';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  } catch (err) {
+    alert('PNG 导出失败：' + err.message);
+    console.error(err);
+  }
+};
+
 document.getElementById('importJson').onclick = function(){
   try {
     const data = JSON.parse(strokeJsonIn.value);
     strokes = normalizeImported(data);
     if (data.copy && data.copy.char) charInput.value = data.copy.char;
+    if (data.brush && BRUSH[data.brush]) brushSel.value = data.brush;
     refreshDrawPanel();
     refreshReplayPanel();
     syncJson();
@@ -300,29 +431,31 @@ document.getElementById('playBtn').onclick = function(){
     if (!all.length) return;
 
     // 先整条平滑，再按时间裁剪，避免边播边平滑导致笔画末端抖动
+    const smooth = smoothToggle.checked;
     const source = list.map(function(st){
-      return { points: smoothToggle.checked ? smoothPoints(st.points) : st.points };
+      return { points: smooth ? smoothPoints(st.points) : st.points };
     });
 
     const t0 = all.reduce(function(m, p){ return Math.min(m, p.t); }, Infinity);
     const maxT = all.reduce(function(m, p){ return Math.max(m, p.t); }, t0);
-    const startWall = (window.performance && performance.now) ? performance.now() : Date.now();
+    const nowFn = (window.performance && performance.now) ? function(){ return performance.now(); } : function(){ return Date.now(); };
+    const startWall = nowFn();
 
     function tick(){
-      const wall = (window.performance && performance.now) ? performance.now() : Date.now();
-      const now = t0 + (wall - startWall) * speed;
+      const now = t0 + (nowFn() - startWall) * speed;
+      const s = cssSize(replayCanvas);
+      drawBackground(replayCtx, s.w, s.h);
 
-      drawGridAndChar(replayCtx, cssSize(replayCanvas).w, cssSize(replayCanvas).h);
       const renderList = [];
       source.forEach(function(st){
         const keep = st.points.filter(function(p){ return p.t <= now; });
         if (keep.length) renderList.push({ points: keep });
       });
-      // 已在上面平滑过，这里不再重复平滑
-      renderStrokeList(replayCtx, replayCanvas, renderList, false);
+      renderStrokes(replayCtx, replayCanvas, renderList,
+                    { fit: fitSel.value, brush: brushSel.value, smooth: false });
 
       if (now < maxT) replayTimer = requestAnimationFrame(tick);
-      else replayTimer = null;
+      else replayTimer = null; // 最后一帧已经画满
     }
     tick();
   } catch (err) {
@@ -333,7 +466,29 @@ document.getElementById('playBtn').onclick = function(){
 
 document.getElementById('stopBtn').onclick = stopReplay;
 
-charInput.onchange = function(){ refreshDrawPanel(); refreshReplayPanel(); };
+document.getElementById('prevChar').onclick = function(){ stepChar(-1); };
+document.getElementById('nextChar').onclick = function(){ stepChar(1); };
+function stepChar(dir){
+  const cur = charInput.value || '永';
+  let i = CHARS.indexOf(cur);
+  if (i < 0){ i = dir > 0 ? -1 : 0; }
+  const next = (i + dir + CHARS.length) % CHARS.length;
+  charInput.value = CHARS[next < 0 ? 0 : next];
+  strokes = [];
+  refreshDrawPanel();
+  refreshReplayPanel();
+  syncJson();
+}
+
+charInput.onchange = function(){
+  if (charInput.value.length > 1) charInput.value = charInput.value.slice(0, 1);
+  refreshDrawPanel(); refreshReplayPanel();
+};
+brushSel.onchange = function(){ refreshDrawPanel(); refreshReplayPanel(); };
+gridSel.onchange = function(){ refreshDrawPanel(); refreshReplayPanel(); };
+fitSel.onchange = refreshReplayPanel;
+boardW.oninput = applyBoardSize;
+boardH.oninput = applyBoardSize;
 smoothToggle.onchange = function(){ refreshDrawPanel(); refreshReplayPanel(); };
 
 // 供 App / WebView 直接调用：window.receiveStrokeData(JSON.stringify(...))
@@ -342,6 +497,12 @@ window.receiveStrokeData = function(jsonStr){
   document.getElementById('importJson').click();
 };
 
+function resizeAll(){
+  resizeCanvas(drawCanvas);
+  applyBoardSize();
+  refreshDrawPanel();
+  refreshReplayPanel();
+}
 window.addEventListener('resize', resizeAll);
 resizeAll();
 syncJson();
