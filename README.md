@@ -10,16 +10,27 @@
 
 ![预览](preview.svg)
 
-- 原生 HTML + Canvas，零依赖、零构建，静态托管即可运行
-- 归一化坐标（0~1），采集画布与回显画布尺寸不一致也自动对齐
-- 时序回放保留原始时间戳，可调倍速
-- 米字格单字字帖，可自定义汉字与字体
-- 鼠标与触屏都能采集，兼容 Pointer / Touch 事件
-- 可选笔压 `p`（v6 协议），无压感设备固定 0.5
-- JSON 导入导出，可直接对接 Android / iOS / MediaPipe 上报数据
-- 像素坐标直传也能用：填好 `source` 即自动归一化
-- 平滑为渲染层开关，不修改原始 JSON
-- 高分屏 dpr 适配，JSON / PNG 导出
+## 功能
+
+采集侧
+
+- 4 种笔触：细钢笔 / 硬笔楷书 / 毛笔 / 铅笔（笔宽随笔压变化）
+- 4 种背景：米字格 / 田字格 / 横线 / 空白
+- 单字字帖：上一字 / 下一字 切换（内置常用字序列）
+- 鼠标与触屏都能采集，兼容 Touch / Pressure 事件
+- 坐标实时归一化为 0~1，带时间戳 `t` 与可选笔压 `p`
+- 一键下载 JSON / PNG
+
+回放侧
+
+- 按时序逐点回放，倍速 0.2~3
+- 平滑开关（仅渲染层，不改原始 JSON）
+- 两种映射：等比居中（contain）/ 拉伸铺满（stretch）
+- 回显板可自定义宽高，采集板与回显板尺寸不同也对得齐
+- 直接粘贴端上（Android / iOS / MediaPipe）上报的 JSON
+- `window.receiveStrokeData(json)`：App / WebView 一行注入即可回放
+- 像素坐标直传也能用：填好 `source` 自动归一化
+- 硬件像素比适配，高分屏不发虚
 
 ## 快速开始
 
@@ -39,10 +50,8 @@ python3 -m http.server 8080
 
 | 面板 | 作用 |
 | --- | --- |
-| 左侧采集 | 米字格手写，实时生成归一化 JSON |
-| 右侧回放 | 粘贴 / 加载 JSON，按 `t` 时序还原写字过程 |
-
-导出：`导出 JSON` 保存 `stroke.json`；`加载 JSON` 读取文本框内容。
+| 左侧采集 | 选笔触 / 背景 / 字帖字，手写后实时生成归一化 JSON |
+| 右侧回放 | 选映射 / 板宽高 / 倍速，按 `t` 时序还原写字过程 |
 
 ## 数据协议
 
@@ -50,6 +59,7 @@ python3 -m http.server 8080
 {
   "version": 6,
   "copy": { "char": "永", "font": "KaiTi, STKaiti, serif" },
+  "brush": "kai",
   "source": { "width": 1200, "height": 1600 },
   "strokes": [
     { "points": [ { "x": 0.36, "y": 0.31, "t": 0, "p": 0.5 } ] }
@@ -57,15 +67,7 @@ python3 -m http.server 8080
 }
 ```
 
-完整字段说明见 `docs/data-protocol.md`，端上桥接见 `docs/bridge-example.md`。
-
-## 端上像素坐标也能直接用
-
-如果端上上报的是像素坐标，只要 `source.width / source.height` 填采集画布真实尺寸，回放端会自动归一化：
-
-```js
-window.receiveStrokeData(JSON.stringify(payload));
-```
+完整字段说明见 `docs/data-protocol.md`，端上桥接见 `docs/bridge-example.md`，踩过的坑见 `docs/faq.md`。
 
 ## 发布到 GitHub Pages
 
@@ -73,14 +75,19 @@ window.receiveStrokeData(JSON.stringify(payload));
 
 ## 版本历史
 
+### v1.3
+
+- 修复回放计时错误：`Date.now()` 与轨迹时间戳混用，导致点播放瞬间画完
+- 修复短笔迹平滑坪陷：3 个点的笔迹做滑动平均会被平成一个点（端上压缩数据常见）
+- 回放前先整条平滑再按时间裁剪，消除笔画末端抖动
+- 导出 PNG 改用同步 `toDataURL`，在点击手势内触发下载（Safari 兼容）
+
 ### v1.2
 
 - 新增协议 `v6`：`points[].p` 笔压字段（0~1，缺省 0.5）
-- 新增 `source{width,height}`：像素坐标直传自动归一化，端上不用再做除法
-- 新增回放控制：`倍速`（0.2~3）、`平滑`开关（仅渲染层，不改原始 JSON）
-- 新增 `window.receiveStrokeData(json)`：App / WebView 一行注入即可回放
-- 修复：同 stroke 内 `t` 相等导致丢点、像素与 0~1 混传导致笔迹错位
-- dpr 适配，高分屏不再发虚
+- 新增 `source{width,height}`：像素坐标直传自动归一化
+- 新增百速、平滑开关、`window.receiveStrokeData()`
+- dpr 适配
 
 ### v1.0
 
@@ -93,6 +100,8 @@ window.receiveStrokeData(JSON.stringify(payload));
 - [x] 笔迹平滑开关
 - [x] 笔压字段 `p`
 - [x] 像素坐标自动归一化
+- [x] 4 种笔触 / 4 种背景 / 字帖切字
+- [x] 等比居中与拉伸两种映射
 - [ ] 贝塞尔曲线平滑
 - [ ] 导出 SVG / GIF / WebM
 - [ ] 笔顺校验
